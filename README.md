@@ -1,10 +1,20 @@
 # ⚔ Pueblo Medieval 3D
 
-Juego 3D en el navegador hecho con [Three.js](https://threejs.org) (r160). Explora un pueblo medieval con ciclo día/noche, NPCs, iluminación y benchmark de rendimiento.
+Explora un pueblo medieval 3D directamente en el navegador. **Dos versiones conviven**:
 
-## 🎮 Controles
+- **🆕 Babylon.js 9** (en desarrollo, migración activa): `/index_babylon.html` — versión nueva con soporte PC y **móvil** (joystick táctil).
+- **Three.js r160** (estable, completa): `/index.html` — pueblo completo con NPCs, ciclo día/noche, benchmark.
 
-| Tecla | Acción |
+## 🚀 Jugar en línea
+
+- **Versión Babylon (nueva):** https://joseherreraibagos.github.io/pueblo-medieval-3d/index_babylon.html
+- **Versión Three.js (estable):** https://joseherreraibagos.github.io/pueblo-medieval-3d/index.html
+
+En **móvil** la versión Babylon detecta el dispositivo automáticamente y activa joystick virtual + botones táctiles.
+
+## 🎮 Controles — versión Babylon (nueva)
+
+| PC | Acción |
 |---|---|
 | `W A S D` | Mover |
 | Ratón | Mirar (clic para bloquear el ratón) |
@@ -14,17 +24,23 @@ Juego 3D en el navegador hecho con [Three.js](https://threejs.org) (r160). Explo
 | `N` | Día / noche |
 | `O` | Cámara de órbita |
 | `1`–`5` | Teleporte a puntos de interés |
-| `B` | Benchmark de rendimiento |
-| `K` | Cambiar calidad gráfica |
-| `M` | Sonido on/off |
-| `P` | Captura PNG |
-| `H` | Mostrar/ocultar ayuda |
-| `J` | Modo QA |
-| `Esc` | Cerrar paneles |
+| `H` | Ayuda · `J` panel de diagnóstico |
 
-## 🚀 Jugar en línea
+| Móvil | Acción |
+|---|---|
+| Joystick (izquierda) | Mover |
+| Arrastrar (derecha) | Mirar |
+| Botones | Saltar · Volar · 🌙 Noche · 🎥 Cámara |
 
-El juego está publicado con GitHub Pages (esta carpeta se sirve tal cual).
+## 🎮 Controles — versión Three.js (estable)
+
+| Tecla | Acción |
+|---|---|
+| `W A S D` | Mover · Ratón mirar |
+| `Shift` | Correr · `Espacio` Saltar · `F` Volar |
+| `N` | Día/noche · `O` Órbita · `1`–`5` Teleporte |
+| `B` | Benchmark · `K` Calidad · `M` Sonido |
+| `P` | Captura PNG · `H` Ayuda · `J` QA · `Esc` Cerrar |
 
 ## 💻 Ejecutar en local
 
@@ -34,16 +50,18 @@ Con Node.js instalado, desde la carpeta del proyecto:
 node tools/server.js
 ```
 
-Luego abre `http://localhost:8123`.
+Luego abre `http://localhost:8123` (o `http://localhost:8123/index_babylon.html` para la nueva).
 
-> ⚠️ No funciona abriendo `index.html` con doble clic: los navegadores bloquean los módulos ES y las texturas bajo el protocolo `file://`. Siempre hace falta un servidor HTTP (el incluido, `start.bat`, o cualquier hosting estático como este).
+> ⚠️ No funciona abriendo los HTML con doble clic: los navegadores bloquean los módulos ES y las texturas bajo el protocolo `file://`. Siempre hace falta un servidor HTTP.
 
 ## 📁 Estructura
 
 ```
-index.html        — página de entrada (pequeña)
-src/              — código del juego (módulos ES)
-assets/textures/  — texturas JPG
-assets/vendor/    — Three.js r160 y addons (EffectComposer, bloom…)
-tools/server.js   — servidor de desarrollo local
+index.html          — versión estable (Three.js r160)
+index_babylon.html  — versión nueva (Babylon.js 9, en migración)
+src/                — código del juego Three.js (módulos ES)
+src_babylon/        — código del juego Babylon (módulos ES)
+assets/textures/    — texturas JPG (CC0, Poly Haven)
+assets/vendor/      — three.module.js + babylon.js (versiones fijas)
+tools/server.js     — servidor de desarrollo local
 ```
