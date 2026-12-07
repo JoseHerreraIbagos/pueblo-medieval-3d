@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pueblo Medieval 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: 'Segoe UI', system-ui, sans-serif; }
+  #app { width: 100%; height: 100%; }
+  canvas { display: block; }
+
+  /* ---- Cargando ---- */
+  #loading { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #2a2418 0%, #0d0b06 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; color: #e8d9b0; transition: opacity .8s; }
+  #loading h1 { font-size: 2.2em; letter-spacing: 4px; text-shadow: 0 0 20px #c9a227; margin-bottom: 8px; }
+  #loading p { opacity: .7; margin-bottom: 24px; }
+  #bar { width: 320px; height: 10px; border: 1px solid #c9a227; border-radius: 5px; overflow: hidden; }
+  #barfill { height: 100%; width: 0%; background: linear-gradient(90deg, #8a6d1c, #e8c85a); transition: width .3s; }
+
+  /* ---- HUD métricas ---- */
+  #stats { position: fixed; top: 10px; left: 10px; background: rgba(10,8,4,.72); color: #9fe89f;
+    padding: 10px 14px; border-radius: 8px; font: 12px/1.6 Consolas, monospace; z-index: 10;
+    border: 1px solid rgba(201,162,39,.35); min-width: 210px; backdrop-filter: blur(3px); }
+  #stats .warn { color: #e8b04a; } #stats .bad { color: #e86a4a; }
+  #stats b { color: #e8d9b0; }
+
+  /* ---- Ayuda ---- */
+  #help { position: fixed; bottom: 12px; left: 10px; background: rgba(10,8,4,.72); color: #e8d9b0;
+    padding: 12px 16px; border-radius: 8px; font-size: 12.5px; line-height: 1.75; z-index: 10;
+    border: 1px solid rgba(201,162,39,.35); backdrop-filter: blur(3px); }
+  #help kbd { background: #3a3020; border: 1px solid #c9a227; border-radius: 4px; padding: 0 6px; font-family: Consolas, monospace; font-size: 11px; color: #e8c85a; }
+  #help.hidden { display: none; }
+  #crosshair { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); color: rgba(255,255,255,.65);
+    font-size: 18px; z-index: 9; pointer-events: none; text-shadow: 0 0 3px #000; }
+  #toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(20,16,8,.85);
+    color: #e8c85a; padding: 10px 22px; border-radius: 20px; font-size: 14px; z-index: 20; border: 1px solid #c9a227;
+    opacity: 0; transition: opacity .4s; pointer-events: none; }
+
+  /* ---- Benchmark ---- */
+  #bench { position: fixed; inset: 0; background: rgba(5,4,2,.88); z-index: 50; display: none;
+    color: #e8d9b0; align-items: center; justify-content: center; }
+  #bench.show { display: flex; }
+  #benchcard { background: #1a150c; border: 1px solid #c9a227; border-radius: 12px; padding: 28px 36px; max-width: 640px; width: 92%; }
+  #benchcard h2 { color: #e8c85a; margin-bottom: 14px; letter-spacing: 2px; }
+  #benchcard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #benchcard td, #benchcard th { padding: 5px 8px; border-bottom: 1px solid #3a3020; text-align: left; }
+  #benchcard th { color: #c9a227; }
+  .fast { color: #7fe87f; font-weight: bold; } .slow { color: #e86a4a; font-weight: bold; }
+  #benchcard .verdict { margin-top: 14px; font-size: 16px; }
+  #benchprog { height: 8px; background: #3a3020; border-radius: 4px; margin-top: 16px; overflow: hidden; }
+  #benchprogfill { height: 100%; width: 0%; background: #e8c85a; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="loading">
+  <h1>⚔ PUEBLO MEDIEVAL ⚔</h1>
+  <p>Forjando el reino…</p>
+  <div id="bar"><div id="barfill"></div></div>
+</div>
+
+<div id="stats"></div>
+<div id="crosshair">+</div>
+<div id="toast"></div>
+
+<div id="help">
+  <b style="color:#e8c85a">CONTROLES</b> (H oculta)<br>
+  <kbd>W A S D</kbd> mover · <kbd>Ratón</kbd> mirar · <kbd>Shift</kbd> correr<br>
+  <kbd>Espacio</kbd> saltar · <kbd>F</kbd> volar · <kbd>N</kbd> día/noche<br>
+  <kbd>O</kbd> cámara órbita · <kbd>1-5</kbd> teleporte<br>
+  <kbd>B</kbd> benchmark · <kbd>M</kbd> sonido · <kbd>K</kbd> calidad<br>
+  <kbd>P</kbd> captura PNG · <kbd>Clic</kbd> bloquear ratón
+</div>
+
+<div id="bench">
+  <div id="benchcard">
+    <h2>📊 BENCHMARK</h2>
+    <div id="benchbody"><p>Recorrido de prueba en curso…</p><div id="benchprog"><div id="benchprogfill"></div></div></div>
+  </div>
+</div>
+
+<!-- Captura CUALQUIER error (aunque sea de un módulo que no llega a cargar) y lo pinta en rojo -->
+<script>
+  window.__fatal = function (msg) {
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;background:#300;color:#ffb0a0;z-index:99999;padding:24px;font:13px/1.6 monospace;overflow:auto;white-space:pre-wrap';
+    d.textContent = 'PUEBLO MEDIEVAL — ERROR DE CARGA:\n\n' + msg;
+    (document.body || document.documentElement).appendChild(d);
+    document.title = 'PMB3D FAIL';
+  };
+  addEventListener('error', function (e) {
+    if (window.__PMB) return;
+    window.__fatal((e.message || 'error') + '\n' + (e.filename || '') + ':' + (e.lineno || ''));
+  }, true);
+  addEventListener('unhandledrejection', function (e) {
+    if (window.__PMB) return;
+    window.__fatal('RECHAZO: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+  });
+  setTimeout(function () { if (!window.__PMB) window.__fatal('Tras 25 s el mundo no ha arrancado. Revisa la consola (F12).'); }, 25000);
+</script>
+<script type="importmap">
+{ "imports": {
+    "three": "./assets/vendor/three.module.js",
+    "three/addons/postprocessing/EffectComposer.js": "./assets/vendor/EffectComposer.js",
+    "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.js",
+    "three/addons/postprocessing/RenderPass.js": "./assets/vendor/RenderPass.js",
+    "three/addons/postprocessing/ShaderPass.js": "./assets/vendor/ShaderPass.js",
+    "three/addons/postprocessing/MaskPass.js": "./assets/vendor/MaskPass.js",
+    "three/addons/postprocessing/UnrealBloomPass.js": "./assets/vendor/UnrealBloomPass.js",
+    "three/addons/postprocessing/OutputPass.js": "./assets/vendor/OutputPass.js",
+    "three/addons/shaders/CopyShader.js": "./assets/vendor/CopyShader.js",
+    "three/addons/shaders/LuminosityHighPassShader.js": "./assets/vendor/LuminosityHighPassShader.js",
+    "three/addons/shaders/OutputShader.js": "./assets/vendor/OutputShader.js"
+  } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
