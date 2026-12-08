@@ -5,10 +5,10 @@
 // Fase 2: terreno con texturas, casas, castillo, iglesia, molino, potreros
 // con accesos bajos (dinámica de agacharse), árboles/rocas con thin instances.
 
-import { groundAt } from './config.js';
-import { buildTerrain } from './terrain.js';
-import { buildBuildings } from './buildings.js';
-import { buildNature } from './nature.js';
+import { groundAt } from './config.js?v=821c4b5cb6f3';
+import { buildTerrain } from './terrain.js?v=821c4b5cb6f3';
+import { buildBuildings } from './buildings.js?v=821c4b5cb6f3';
+import { buildNature } from './nature.js?v=821c4b5cb6f3';
 
 const IS_MOBILE = !!window.__IS_MOBILE;
 

@@ -3,7 +3,7 @@
 // THIN INSTANCES (un draw call por tipo). Colocación determinista
 // con mulberry32, evitando caminos, río, aldea y zonas de casas.
 // ============================================================
-import { CONFIG, mulberry32, groundAt, RIVER, CASTILLO, PUENTE } from './config.js';
+import { CONFIG, mulberry32, groundAt, RIVER, CASTILLO, PUENTE } from './config.js?v=821c4b5cb6f3';
 
 const TEX = './assets/textures/';
 

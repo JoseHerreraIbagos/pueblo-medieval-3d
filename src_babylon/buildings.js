@@ -4,7 +4,7 @@
 // dinámica de agacharse. Geometría low-poly unida por material
 // (MergeMeshes) + thin instances para las casas repetidas.
 // ============================================================
-import { CONFIG, groundAt } from './config.js';
+import { CONFIG, groundAt } from './config.js?v=821c4b5cb6f3';
 
 const TEX = './assets/textures/';
 
