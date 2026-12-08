@@ -47,7 +47,7 @@ export function fbm(x, z, oct = 4) {
 }
 
 // ---------- funciones de mundo (idénticas a src/terrain.js original) ----------
-export const RIVER = { x: (z) => 130 + 18 * Math.sin(z * 0.03), mitadAncho: 26, fondo: -2.3 };
+export const RIVER = { x: (z) => 130 + 18 * Math.sin(z * 0.03), mitadAncho: 12, fondo: -2.3 };
 export const CASTILLO = { cx: 66, cz: -46, R: 26, y: 2.3 };
 export const PUENTE = { x0: 103, x1: 157, zAncho: 4.5, yBase: 1.35, arco: 0.65 };
 

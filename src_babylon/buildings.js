@@ -1,18 +1,22 @@
 // ============================================================
-// buildings.js (Babylon) — Fase 2: casas del pueblo, castillo,
-// iglesia, molino y POTREROS con accesos bajos (1 m) para la
-// dinámica de agacharse. Geometría low-poly unida por material
-// (MergeMeshes) + thin instances para las casas repetidas.
+// buildings.js (Babylon) — Fase 2.1: casas con ventanas, puertas,
+// chimeneas y techos ajustados; castillo anclado al terreno con
+// puerta de rejas; iglesia y molino; potreros con accesos bajos.
+// Colisiones: cada edificio registrador cajas en window.__obst.
 // ============================================================
-import { CONFIG, groundAt } from './config.js?v=821c4b5cb6f3';
+import { CONFIG, groundAt, CASTILLO } from './config.js?v=f731154229f2';
 
 const TEX = './assets/textures/';
 
-function pbr(scene, name, texName, uS = 1, vS = 1) {
+// Material PBR con textura; fallback a color liso si la textura no existe
+function pbr(scene, name, texName, uS = 1, vS = 1, color = null) {
   const m = new BABYLON.PBRMaterial(name, scene);
-  const t = new BABYLON.Texture(TEX + texName + '.jpg', scene);
-  t.uScale = uS; t.vScale = vS;
-  m.albedoTexture = t;
+  if (texName) {
+    const t = new BABYLON.Texture(TEX + texName + '_diff.jpg', scene);
+    t.uScale = uS; t.vScale = vS;
+    m.albedoTexture = t;
+  }
+  if (color) m.albedoColor = color;
   m.roughness = 1; m.metallic = 0;
   return m;
 }
@@ -35,8 +39,6 @@ function prism(scene, w, h, d, x, yBase, z) {
   ];
   const indices = [0,1,2, 3,5,4, 6,7,8, 9,10,11, 12,13,14, 15,16,17];
   const uvs = [0,0, 1,0, .5,1,  0,0, 1,0, .5,1,  0,0,1,0,.5,1, 0,0,1,0,.5,1];
-  // Babylon exige normales en el VertexData antes de applyToMesh
-  // (si faltan, lanza 'positions are required')
   const normals = [];
   BABYLON.VertexData.ComputeNormals(positions, indices, normals);
   const vd = new BABYLON.VertexData();
@@ -55,6 +57,15 @@ function merge(name, meshes, mat, scene) {
   return merged;
 }
 
+// Registro de obstáculos para colisiones (lo consume main.js)
+const obst = (window.__obst = window.__obst || []);
+function addBox(x, z, hw, hd, h) {
+  obst.push({ x, z, hw, hd, h });
+}
+function addCircle(x, z, r, h) {
+  obst.push({ x, z, r, h });
+}
+
 export function buildBuildings(scene, isMobile) {
   const shadowCasters = [];
 
@@ -67,10 +78,15 @@ export function buildBuildings(scene, isMobile) {
   const matStone   = pbr(scene, 'stone',  'old_stone_wall', 2, 2);
   const matCastBrick = pbr(scene, 'castle', 'castle_brick_01', 2, 2);
   const matPlaster = pbr(scene, 'plaster','clay_plaster', 2, 2);
+  const matMetal   = pbr(scene, 'metal',  'metal_plate', 1, 1, new BABYLON.Color3(0.45, 0.47, 0.5));
+  matMetal.metallic = 0.85; matMetal.roughness = 0.45;
+  const matWindow  = pbr(scene, 'window', null, 1, 1, new BABYLON.Color3(0.35, 0.5, 0.62));
+  matWindow.emissiveColor = new BABYLON.Color3(0.06, 0.09, 0.12);
+  const matDoor    = pbr(scene, 'door',   'wooden_gate', 1, 1);
 
   // ---------- Casa prototipo (thin instances) ----------
-  // Casa 6x3x5 con puerta al sur (-Z); tejado a dos aguas.
-  // Muro sur partido en 2 trozos + dintel (hueco de puerta de 1.6 x 2.2 m)
+  // Casa 6x3x5 con puerta al sur (-Z), 2 ventanas al este/oeste y
+  // 2 ventanas al norte; tejado a dos aguas de 1.7 m (antes 2.2 → "demasiado alto").
   const doorW = 1.6, doorH = 2.2;
   const sideW = (6 - doorW) / 2;
   const walls = [
@@ -82,9 +98,28 @@ export function buildBuildings(scene, isMobile) {
     box(scene, 0.3, 3, 5,  2.85, 0, 0),   // muro este
     box(scene, 6.4, 0.4, 5.4, 0, 3, 0),   // entablamento
   ];
+  // Chimenea (techo, lateral este)
+  walls.push(box(scene, 0.7, 1.6, 0.7, 1.8, 3.6, 1.2));
 
   const houseWalls = merge('houseWalls', walls, matPlank, scene);
-  const houseRoof = prism(scene, 6.8, 2.2, 5.8, 0, 3.4, 0);
+
+  // Puerta de madera (hueco sur) — malla fina separada
+  const doorMesh = box(scene, doorW - 0.15, doorH - 0.1, 0.12, 0, 0.05, -2.35);
+  const houseDoor = merge('houseDoor', [doorMesh], matDoor, scene);
+
+  // Ventanas: planas oscuras ligeramente sobresalientes (1 x 1 m a 1.6 m de altura)
+  const winParts = [
+    box(scene, 0.12, 1, 1, -2.95, 1.6, -1),   // oeste
+    box(scene, 0.12, 1, 1, -2.95, 1.6,  1),   // oeste
+    box(scene, 0.12, 1, 1,  2.95, 1.6, -1),   // este
+    box(scene, 0.12, 1, 1,  2.95, 1.6,  1),   // este
+    box(scene, 1, 1, 0.12, -1.5, 1.6,  2.45), // norte
+    box(scene, 1, 1, 0.12,  1.5, 1.6,  2.45), // norte
+  ];
+  const houseWindows = merge('houseWindows', winParts, matWindow, scene);
+
+  // Techo: 6.8 x 1.7 x 5.8 (más bajo y con aleros)
+  const houseRoof = prism(scene, 6.8, 1.7, 5.8, 0, 3.4, 0);
   houseRoof.material = matThatch;
 
   // Thin instances: 12 casas alrededor de la plaza (radio ~20-30)
@@ -102,29 +137,58 @@ export function buildBuildings(scene, isMobile) {
     const m = BABYLON.Matrix.RotationYawPitchRoll(ry, 0, 0).multiply(BABYLON.Matrix.Translation(x, y, z));
     m.copyToArray(wm, i * 16);
     col[i*4] = 1; col[i*4+1] = 1; col[i*4+2] = 1; col[i*4+3] = 1;
+    // Colisión: caja 6.4 x 5.4 rotada (aproximada con círculo radio 4 para simplicidad)
+    addCircle(x, z, 4.2, 5);
   }
-  houseWalls.thinInstanceSetBuffer('matrix', wm, 16);
+  for (const mesh of [houseWalls, houseDoor, houseWindows, houseRoof]) {
+    mesh.thinInstanceSetBuffer('matrix', wm, 16);
+    mesh.thinInstanceRefreshBoundingInfo(false);
+    mesh.alwaysSelectAsActiveMesh = true;
+  }
   houseWalls.thinInstanceSetBuffer('color', col, 4);
-  houseRoof.thinInstanceSetBuffer('matrix', wm, 16);
-  houseWalls.thinInstanceRefreshBoundingInfo(false);
-  houseRoof.thinInstanceRefreshBoundingInfo(false);
-  houseWalls.alwaysSelectAsActiveMesh = true;
-  houseRoof.alwaysSelectAsActiveMesh = true;
   shadowCasters.push(houseWalls, houseRoof);
 
-  // ---------- Castillo (66,-46) ----------
-  const cy = 2.3; // plateau CASTILLO.y de config.js
+  // ---------- Castillo (66,-46) — anclado al terreno ----------
+  // Fix "flota": antes se usaba cy=2.3 fijo; ahora cy = groundAt() real.
+  const cy = groundAt(CASTILLO.cx, CASTILLO.cz);
   const keep = [
     box(scene, 14, 9, 14, 66, cy, -46),                 // torreón central
     box(scene, 4, 12, 4, 58, cy, -54), box(scene, 4, 12, 4, 74, cy, -54), // torres norte
     box(scene, 4, 12, 4, 58, cy, -38), box(scene, 4, 12, 4, 74, cy, -38), // torres sur
-    box(scene, 20, 5, 1.2, 66, cy, -33),                // muralla sur
     box(scene, 20, 5, 1.2, 66, cy, -59),                // muralla norte
     box(scene, 1.2, 5, 24, 56, cy, -46), box(scene, 1.2, 5, 24, 76, cy, -46),
   ];
+  // Hueco de puerta en la muralla sur: la muralla sur va PARTIDA en 2 tramos
+  // + dintel, dejando un hueco central de `gateW` de ancho.
+  const gateW = 3.2, gateH = 3.4;
+  const murSurSide = (20 - gateW) / 2;
+  keep.push(box(scene, murSurSide, 5, 1.2, 66 - gateW/2 - murSurSide/2, cy, -33));
+  keep.push(box(scene, murSurSide, 5, 1.2, 66 + gateW/2 + murSurSide/2, cy, -33));
+  keep.push(box(scene, gateW, 5 - gateH, 1.2, 66, cy + gateH, -33)); // dintel
+
   const keepMerged = merge('castle', keep, matCastBrick, scene);
+  keepMerged.checkCollisions = true;
   shadowCasters.push(keepMerged);
-  const keepRoof = prism(scene, 15, 5, 15, 66, cy + 9, -46);
+  // Colisiones del castillo: torreón + 4 torres + murallas (cajas)
+  addBox(66, -46, 7.2, 7.2, 12);
+  addBox(58, -54, 2.2, 2.2, 13); addBox(74, -54, 2.2, 2.2, 13);
+  addBox(58, -38, 2.2, 2.2, 13); addBox(74, -38, 2.2, 2.2, 13);
+  addBox(66, -33, 10, 0.8, 6); addBox(66, -59, 10, 0.8, 6);
+  addBox(56, -46, 0.8, 12, 6); addBox(76, -46, 0.8, 12, 6);
+
+  // Puerta de rejas de metal (hueco sur, x 64.4..67.6, z=-33)
+  const bars = [];
+  for (let i = 0; i < 6; i++) {
+    const bx = 66 - gateW/2 + 0.35 + i * ((gateW - 0.7) / 5);
+    bars.push(box(scene, 0.09, gateH - 0.15, 0.09, bx, cy + 0.05, -33));
+  }
+  bars.push(box(scene, gateW - 0.3, 0.09, 0.09, 66, cy + gateH - 0.5, -33));
+  bars.push(box(scene, gateW - 0.3, 0.09, 0.09, 66, cy + 1.2, -33));
+  const gate = merge('castleGate', bars, matMetal, scene);
+  gate.checkCollisions = true; // cierra el acceso: hay que rodear
+  shadowCasters.push(gate);
+
+  const keepRoof = prism(scene, 15, 4, 15, 66, cy + 9, -46);
   keepRoof.material = matTile;
   shadowCasters.push(keepRoof);
 
@@ -136,12 +200,23 @@ export function buildBuildings(scene, isMobile) {
     box(scene, 1.2, 2.4, 0.4, -62, iy + 8, -16.2),      // abertura campana (decorado)
   ];
   const churchMerged = merge('church', church, matPlaster, scene);
+  churchMerged.checkCollisions = true;
   shadowCasters.push(churchMerged);
-  const churchRoof = prism(scene, 8.8, 3.5, 14.8, -62, iy + 6, -6);
+  addBox(-62, -6, 4.2, 7.2, 7); addBox(-62, -14, 2.2, 2.2, 11);
+  const churchRoof = prism(scene, 8.8, 2.8, 14.8, -62, iy + 6, -6);
   churchRoof.material = matTile;
   shadowCasters.push(churchRoof);
-  const towerRoof = prism(scene, 4.6, 3, 4.6, -62, iy + 10, -14);
+  const towerRoof = prism(scene, 4.6, 2.4, 4.6, -62, iy + 10, -14);
   towerRoof.material = matTile;
+  // Ventanas de la iglesia (nave, laterales)
+  const churchWins = merge('churchWindows', [
+    box(scene, 0.12, 1.6, 0.8, -66.1, iy + 2.2, -9),
+    box(scene, 0.12, 1.6, 0.8, -66.1, iy + 2.2, -5),
+    box(scene, 0.12, 1.6, 0.8, -66.1, iy + 2.2, -1),
+    box(scene, 0.12, 1.6, 0.8, -57.9, iy + 2.2, -9),
+    box(scene, 0.12, 1.6, 0.8, -57.9, iy + 2.2, -5),
+    box(scene, 0.12, 1.6, 0.8, -57.9, iy + 2.2, -1),
+  ], matWindow, scene);
 
   // ---------- Molino (18,78) ----------
   const my = groundAt(18, 78);
@@ -150,12 +225,13 @@ export function buildBuildings(scene, isMobile) {
     box(scene, 7, 0.5, 7, 18, my + 7, 78),
   ];
   const millMerged = merge('mill', mill, matPlaster, scene);
+  millMerged.checkCollisions = true;
   shadowCasters.push(millMerged);
-  const millRoof = prism(scene, 6.6, 2.6, 6.6, 18, my + 7.5, 78);
+  addBox(18, 78, 3.2, 3.2, 8);
+  const millRoof = prism(scene, 6.6, 2.2, 6.6, 18, my + 7.5, 78);
   millRoof.material = matReed;
 
   // ---------- POTREROS con accesos bajos (dinámica agacharse) ----------
-  // Vallas de 2.2 m con un paso de solo 1 m de alto: hay que agacharse.
   const penMat = pbr(scene, 'pen', 'wooden_gate', 1, 1);
   const pens = [
     { x: 44, z: 30, w: 16, d: 12 },  // potro este
@@ -165,7 +241,6 @@ export function buildBuildings(scene, isMobile) {
   for (const p of pens) {
     const y = groundAt(p.x, p.z);
     const hw = p.w / 2, hd = p.d / 2;
-    // Postes y travesaños perimetrales (puerta al este: hueco central bajo)
     const sides = [
       { from: [-hw, -hd], to: [hw, -hd] },   // sur
       { from: [-hw, hd], to: [hw, hd] },     // norte
@@ -177,16 +252,14 @@ export function buildBuildings(scene, isMobile) {
       const len = Math.hypot(dx, dz);
       const isGate = s.from[0] === hw; // lado este
       if (isGate) {
-        // tramo sur de la puerta, tramo norte, y dintel BAJO (1 m)
-        const gap = 2.4; // hueco central
+        const gap = 2.4;
         const segLen = (len - gap) / 2;
         for (const off of [segLen / 2, len - segLen / 2]) {
           const cx = s.from[0] + (dx / len) * off, cz = s.from[1] + (dz / len) * off;
           penMeshes.push(box(scene, 0.25, 2.2, segLen, p.x + cx, y, p.z + cz));
         }
-        // dintel a 1 m: solo se pasa agachado (ojos 1.7 > 1)
-        penMeshes.push(box(scene, 0.25, 1.2, gap, p.x + hw, y + 1.0, p.z));
-        penMeshes.push(box(scene, 0.25, 1.0, gap, p.x + hw, y, p.z)); // muro bajo
+        penMeshes.push(box(scene, 0.25, 1.2, gap, p.x + hw, y + 1.0, p.z)); // dintel a 1 m
+        penMeshes.push(box(scene, 0.25, 1.0, gap, p.x + hw, y, p.z));       // muro bajo
       } else {
         const cx = (s.from[0] + s.to[0]) / 2, cz = (s.from[1] + s.to[1]) / 2;
         const ang = Math.atan2(dz, dx);
@@ -196,7 +269,6 @@ export function buildBuildings(scene, isMobile) {
         const rail2 = box(scene, len, 0.18, 0.18, p.x + cx, y + 0.9, p.z + cz);
         rail2.rotation.y = -ang;
         penMeshes.push(rail2);
-        // postes
         const np = Math.max(2, Math.round(len / 3));
         for (let i = 0; i <= np; i++) {
           const t = i / np;
@@ -207,6 +279,19 @@ export function buildBuildings(scene, isMobile) {
   }
   const pensMerged = merge('pens', penMeshes, penMat, scene);
   shadowCasters.push(pensMerged);
+  // Colisiones de los potreros: 4 muros por potro. El hueco de la puerta
+  // (lado este, 2.4 m de ancho) queda SIN obstáculo: se entra agachándose
+  // (la cámara baja a 0.95 m y pasa bajo el dintel de 1 m).
+  for (const p of pens) {
+    const hw2 = p.w / 2, hd2 = p.d / 2;
+    obst.push({ x: p.x, z: p.z - hd2, hw: hw2, hd: 0.25, h: 2.4 }); // sur
+    obst.push({ x: p.x, z: p.z + hd2, hw: hw2, hd: 0.25, h: 2.4 }); // norte
+    obst.push({ x: p.x - hw2, z: p.z, hw: 0.25, hd: hd2, h: 2.4 }); // oeste
+    // este: 2 tramos dejando el hueco central de 2.4 m
+    const segLen = (p.d - 2.4) / 2;
+    obst.push({ x: p.x + hw2, z: p.z - hd2 + segLen / 2, hw: 0.25, hd: segLen / 2, h: 2.4 });
+    obst.push({ x: p.x + hw2, z: p.z + hd2 - segLen / 2, hw: 0.25, hd: segLen / 2, h: 2.4 });
+  }
 
   // ---------- Plazuela central: fuente ----------
   const fy = groundAt(6, 6);
@@ -217,7 +302,9 @@ export function buildBuildings(scene, isMobile) {
   fountain[0].position.set(6, fy + 0.4, 6);
   fountain[1].position.set(6, fy + 1.6, 6);
   const fountainMerged = merge('fountain', fountain, matStone, scene);
+  fountainMerged.checkCollisions = true;
+  addCircle(6, 6, 3.2, 2.5);
   shadowCasters.push(fountainMerged);
 
-  return { shadowCasters };
+  return { shadowCasters, obstacles: obst };
 }

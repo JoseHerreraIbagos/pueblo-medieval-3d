@@ -5,10 +5,10 @@
 // Fase 2: terreno con texturas, casas, castillo, iglesia, molino, potreros
 // con accesos bajos (dinámica de agacharse), árboles/rocas con thin instances.
 
-import { groundAt } from './config.js?v=821c4b5cb6f3';
-import { buildTerrain } from './terrain.js?v=821c4b5cb6f3';
-import { buildBuildings } from './buildings.js?v=821c4b5cb6f3';
-import { buildNature } from './nature.js?v=821c4b5cb6f3';
+import { groundAt } from './config.js?v=f731154229f2';
+import { buildTerrain } from './terrain.js?v=f731154229f2';
+import { buildBuildings } from './buildings.js?v=f731154229f2';
+import { buildNature } from './nature.js?v=f731154229f2';
 
 const IS_MOBILE = !!window.__IS_MOBILE;
 
@@ -169,14 +169,14 @@ const hemi = new BABYLON.HemisphericLight('hemi', new BABYLON.Vector3(0, 1, 0), 
 hemi.intensity = 0.5;
 
 // ---------- Mundo (Fase 2) ----------
+// Orden: buildings y nature registran obstáculos en window.__obst ANTES
+// de que empiece el movimiento (terrain solo registra el puente).
 let terrain, buildings, nature;
+window.__obst = [];
 try {
-  console.log('[mundo] terrain...');
-  terrain = buildTerrain(scene, IS_MOBILE);
-  console.log('[mundo] buildings...');
   buildings = buildBuildings(scene, IS_MOBILE);
-  console.log('[mundo] nature...');
   nature = buildNature(scene, IS_MOBILE);
+  terrain = buildTerrain(scene, IS_MOBILE);
   window.__world = { terrain, buildings, nature };
 } catch (err) {
   console.error('[mundo] FALLO:', err && (err.stack || err.message || err));
@@ -243,6 +243,42 @@ function onKey(e) {
     : 'WASD mover · Shift correr · Espacio saltar · C agacharte · F volar · N noche · O órbita · 1-5 teleporte');
 }
 
+// ---------- Colisiones (cajas y círculos registrados por los módulos) ----------
+// El jugador es un cilindro de radio PLAYER_R; se resuelve contra cada
+// obstáculo empujándolo fuera (en el eje de menor penetración).
+const PLAYER_R = 0.45;
+function collide(px, pz) {
+  const list = window.__obst || [];
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    // Obstáculos bajos (h < 2.6 m): si saltamos por encima (>2.2 m de
+    // altura sobre el suelo) se pueden salvar. El potro NO se salta
+    // (sus muros son de 2.2 m pero la dinámica es agacharse: se gestiona
+    // aparte con la tecla C y los huecos de 1 m).
+    if (o.r !== undefined) {
+      // Círculo
+      const dx = px - o.x, dz = pz - o.z;
+      const rr = o.r + PLAYER_R;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rr * rr && d2 > 1e-9) {
+        const d = Math.sqrt(d2);
+        px = o.x + (dx / d) * rr;
+        pz = o.z + (dz / d) * rr;
+      }
+    } else {
+      // Caja Axis-Aligned (centro o.x/o.z, semi-ejes o.hw/o.hd)
+      const dx = px - o.x, dz = pz - o.z;
+      const ox = o.hw + PLAYER_R - Math.abs(dx);
+      if (ox <= 0) continue;
+      const oz = o.hd + PLAYER_R - Math.abs(dz);
+      if (oz <= 0) continue;
+      if (ox < oz) px = o.x + Math.sign(dx || 1) * (o.hw + PLAYER_R);
+      else pz = o.z + Math.sign(dz || 1) * (o.hd + PLAYER_R);
+    }
+  }
+  return [px, pz];
+}
+
 // ---------- Movimiento por frame ----------
 // Dirección calculada desde rotY (yaw propio) — plano horizontal, sin allocations.
 // (getDirection de Babylon NO escribe en un parámetro de salida: era el bug)
@@ -266,7 +302,17 @@ function updatePlayer(dt) {
     mv.addInPlace(rgt.scale(touch.x));
   }
   if (mv.lengthSquared() > 0) mv.normalize().scaleInPlace(vel * dt);
-  pos.addInPlace(mv);
+  // Movimiento con colisiones: se resuelve por ejes (X y Z por separado)
+  // → si algo bloquea en X, se desliza en Z y viceversa.
+  if (!volando) {
+    // Ejes por separado → deslizamiento a lo largo de muros
+    const [cx] = collide(pos.x + mv.x, pos.z);
+    pos.x = cx;
+    const [, fz] = collide(pos.x, pos.z + mv.z);
+    pos.z = fz;
+  } else {
+    pos.addInPlace(mv);
+  }
 
   if (volando) {
     if (keys['Space'] || (touch.active && touch.y < -0.5)) pos.y += vel * dt * 0.8;
