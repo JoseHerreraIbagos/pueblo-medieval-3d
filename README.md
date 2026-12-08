@@ -9,6 +9,14 @@ Juego 3D medieval en el navegador, hecho con **Babylon.js 9** (versión en migra
 - En **PC**: clic para capturar el ratón.
 - En **móvil**: detecta el dispositivo y activa joystick virtual + botones táctiles automáticamente.
 
+## 🏘️ Contenido (Fase 2)
+
+- Terreno con colinas, río y agua, senderos y aldea central.
+- 12 casas con puerta y tejado a dos aguas, castillo, iglesia con campanario, molino de viento y fuente.
+- 2 potreros con vallas y puerta (dintel bajo para agacharse y entrar).
+- Árboles, rocas y arbustos repartidos por el mapa (thin instances).
+- Agacharse con `C` (PC) o el botón AGACHAR (móvil) para pasar por accesos bajos.
+
 ## 🎮 Controles
 
 | PC | Acción |
@@ -17,6 +25,7 @@ Juego 3D medieval en el navegador, hecho con **Babylon.js 9** (versión en migra
 | Ratón | Mirar (clic para bloquear el ratón) |
 | `Shift` | Correr |
 | `Espacio` | Saltar |
+| `C` | Agacharse |
 | `F` | Volar |
 | `N` | Día / noche |
 | `O` | Cámara de órbita |
@@ -27,13 +36,13 @@ Juego 3D medieval en el navegador, hecho con **Babylon.js 9** (versión en migra
 |---|---|
 | Joystick (izquierda) | Mover |
 | Arrastrar (derecha) | Mirar |
-| Botones | Saltar · Volar · 🌙 Noche · 🎥 Cámara |
+| Botones | Saltar · Agachar · Volar · 🌙 Noche · 🎥 Cámara |
 
 ## 📁 Estructura
 
 ```
 index.html          — página de entrada
-src_babylon/        — código del juego (módulos ES: main, config, terrain)
+src_babylon/        — código del juego (módulos ES: main, config, terrain, buildings, nature)
 assets/textures/    — texturas JPG (CC0, Poly Haven)
 assets/vendor/      — babylon.js 9.21.2 (versión fija)
 ```

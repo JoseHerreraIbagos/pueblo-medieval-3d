@@ -1,16 +1,20 @@
-// main.js — Fase 1 migración Babylon.js (completa, mobile-ready):
-// PC:  WASD, ratón (pointer lock), Shift correr, Espacio saltar, F volar,
-//      N día/noche, O órbita, 1-5 teleporte, H ayuda.
-// Móvil (detectado en index_babylon.html con __IS_MOBILE):
-//      joystick virtual izq (mover), arrastrar der (mirar),
-//      botones SALTAR / VUELO / 🌙 / 🎥.
-// Valores de src/config.js del proyecto Three.js original.
+// main.js — Fase 2 migración Babylon.js (mobile-ready):
+// PC:  WASD, ratón (pointer lock), Shift correr, Espacio saltar, C agacharse,
+//      F volar, N día/noche, O órbita, 1-5 teleporte, H ayuda.
+// Móvil: joystick izq, arrastrar der, botones SALTAR/AGACHAR/VUELO/🌙/🎥.
+// Fase 2: terreno con texturas, casas, castillo, iglesia, molino, potreros
+// con accesos bajos (dinámica de agacharse), árboles/rocas con thin instances.
+
+import { groundAt } from './config.js';
+import { buildTerrain } from './terrain.js';
+import { buildBuildings } from './buildings.js';
+import { buildNature } from './nature.js';
 
 const IS_MOBILE = !!window.__IS_MOBILE;
 
 const CFG = {
-  alturaOjos: 1.7, velocidad: 6.5, velocidadCorrer: 12,
-  salto: 8.5, gravedad: -22, fov: 70,
+  alturaOjos: 1.7, alturaAgachado: 0.95, velocidad: 6.5, velocidadCorrer: 12,
+  velocidadAgachado: 2.6, salto: 8.5, gravedad: -22, fov: 70,
   TELES: [
     ['Plaza central', 6, 14],
     ['Castillo', 48, -38],
@@ -47,7 +51,7 @@ let orbitando = false;
 
 // ---------- Estado del jugador ----------
 const pos = new BABYLON.Vector3(6, CFG.alturaOjos, 14);
-let vy = 0, onGround = true, volando = false;
+let vy = 0, onGround = true, volando = false, agachado = false;
 const keys = {};
 let lastKeyCode = '(ninguna)';
 window.addEventListener('keydown', (e) => { keys[e.code] = true; lastKeyCode = e.code; onKey(e); });
@@ -153,6 +157,8 @@ if (IS_MOBILE) {
   bind('btnFly', () => { volando = !volando; vy = 0; toast(volando ? '✈ Vuelo ON' : '✈ Vuelo OFF'); document.getElementById('btnFly').classList.toggle('on', volando); });
   bind('btnNight', () => { setNight(!isNight); toast(isNight ? '🌙 Noche' : '☀ Día'); });
   bind('btnOrbit', toggleOrbit);
+  const crouchBtn = document.getElementById('btnCrouch');
+  bind('btnCrouch', () => { agachado = !agachado; crouchBtn.classList.toggle('on', agachado); });
 }
 
 // ---------- Luces ----------
@@ -162,21 +168,29 @@ sun.intensity = 1.6;
 const hemi = new BABYLON.HemisphericLight('hemi', new BABYLON.Vector3(0, 1, 0), scene);
 hemi.intensity = 0.5;
 
-// ---------- Suelo de prueba ----------
-const ground = BABYLON.MeshBuilder.CreateGround('ground', { width: 120, height: 120, subdivisions: 2 }, scene);
-const gm = new BABYLON.StandardMaterial('gm', scene);
-gm.diffuseColor = new BABYLON.Color3(0.35, 0.5, 0.25);
-gm.specularColor = BABYLON.Color3.Black();
-ground.material = gm;
-ground.receiveShadows = true;
+// ---------- Mundo (Fase 2) ----------
+let terrain, buildings, nature;
+try {
+  console.log('[mundo] terrain...');
+  terrain = buildTerrain(scene, IS_MOBILE);
+  console.log('[mundo] buildings...');
+  buildings = buildBuildings(scene, IS_MOBILE);
+  console.log('[mundo] nature...');
+  nature = buildNature(scene, IS_MOBILE);
+  window.__world = { terrain, buildings, nature };
+} catch (err) {
+  console.error('[mundo] FALLO:', err && (err.stack || err.message || err));
+  throw err;
+}
 
-const box = BABYLON.MeshBuilder.CreateBox('box', { size: 3 }, scene);
-box.position.set(12, 1.5, 8);
-const bm = new BABYLON.StandardMaterial('bm', scene);
-bm.diffuseColor = new BABYLON.Color3(0.72, 0.6, 0.42);
-box.material = bm;
+// Sombras: sol direccional covering el centro del pueblo
 const shadowGen = new BABYLON.ShadowGenerator(IS_MOBILE ? 512 : 1024, sun);
-shadowGen.addShadowCaster(box);
+sun.autoUpdateExtends = true;
+for (const m of [...buildings.shadowCasters, ...nature.shadowCasters]) {
+  shadowGen.addShadowCaster(m);
+}
+shadowGen.usePercentageCloserFiltering = !IS_MOBILE;
+shadowGen.filteringQuality = IS_MOBILE ? BABYLON.ShadowGenerator.QUALITY_LOW : BABYLON.ShadowGenerator.QUALITY_MEDIUM;
 
 // ---------- Niebla ----------
 scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
@@ -212,7 +226,8 @@ function toggleOrbit() {
 // ---------- Teclas (PC) ----------
 function onKey(e) {
   const k = e.key.toLowerCase();
-  if (e.code === 'Space' && onGround && !volando) { vy = CFG.salto; onGround = false; }
+  if (e.code === 'Space' && onGround && !volando && !agachado) { vy = CFG.salto; onGround = false; }
+  if (k === 'c') { agachado = !agachado; toast(agachado ? '🫡 Agachado (C para levantar)' : '🫡 De pie'); }
   if (k === 'f') { volando = !volando; vy = 0; toast(volando ? '✈ Vuelo ON' : '✈ Vuelo OFF'); }
   if (k === 'n') { setNight(!isNight); toast(isNight ? '🌙 Noche' : '☀ Día'); }
   if (k === 'o') toggleOrbit();
@@ -224,8 +239,8 @@ function onKey(e) {
   }
   if (k === 'j') toggleDiag();
   if (k === 'h') toast(IS_MOBILE
-    ? 'Joystick izq: mover · arrastra der: mirar · botones der: saltar/vuelo/noche/cámara'
-    : 'WASD mover · Shift correr · Espacio saltar · F volar · N noche · O órbita · 1-5 teleporte');
+    ? 'Joystick izq: mover · arrastra der: mirar · AGACHAR para entrar en potreros'
+    : 'WASD mover · Shift correr · Espacio saltar · C agacharte · F volar · N noche · O órbita · 1-5 teleporte');
 }
 
 // ---------- Movimiento por frame ----------
@@ -237,7 +252,9 @@ function updatePlayer(dt) {
   const sy = Math.sin(rotY), cy = Math.cos(rotY);
   fwd.set(sy, 0, cy);   // adelante (Babylon es left-handed: yaw 0 = +Z)
   rgt.set(cy, 0, -sy);  // derecha
-  const vel = (keys['ShiftLeft'] || keys['ShiftRight']) ? CFG.velocidadCorrer : CFG.velocidad;
+  // Velocidad: agachado > correr > andar; correr mientras agachado no aplica
+  const vel = agachado ? CFG.velocidadAgachado
+    : ((keys['ShiftLeft'] || keys['ShiftRight']) ? CFG.velocidadCorrer : CFG.velocidad);
   mv.setAll(0);
   if (keys['KeyW']) mv.addInPlace(fwd);
   if (keys['KeyS']) mv.subtractInPlace(fwd);
@@ -258,7 +275,10 @@ function updatePlayer(dt) {
   } else {
     vy += CFG.gravedad * dt;
     pos.y += vy * dt;
-    if (pos.y <= CFG.alturaOjos) { pos.y = CFG.alturaOjos; vy = 0; onGround = true; }
+    // Suelo: altura del terreno + ojos (agachado baja la cámara y el techo permitido)
+    const gy = groundAt(pos.x, pos.z) + (agachado ? CFG.alturaAgachado : CFG.alturaOjos);
+    if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; }
+    else onGround = false;
   }
   camera.position.copyFrom(pos);
 }
@@ -291,8 +311,8 @@ scene.onAfterRenderObservable.add(() => {
   const now = performance.now();
   if (now - lastT > 500) {
     const fps = Math.round(frames * 1000 / (now - lastT));
-    const modo = orbitando ? 'órbita' : (volando ? 'vuelo' : (keys['ShiftLeft'] ? 'corriendo' : (touch.active ? 'joystick' : 'caminando')));
-    statsEl.innerHTML = `<b>FPS:</b> ${fps} · <b>DC:</b> ${engine.drawCalls?.current ?? '?'}<br><b>Modo:</b> ${modo} · <b>Pos:</b> ${pos.x.toFixed(0)},${pos.z.toFixed(0)}<br><b>Motor:</b> Babylon ${BABYLON.Engine.Version}${IS_MOBILE ? ' 📱' : ''} (Fase 1)`;
+    const modo = orbitando ? 'órbita' : (volando ? 'vuelo' : (agachado ? 'agachado' : (keys['ShiftLeft'] ? 'corriendo' : (touch.active ? 'joystick' : 'caminando'))));
+    statsEl.innerHTML = `<b>FPS:</b> ${fps} · <b>DC:</b> ${engine.drawCalls?.current ?? '?'}<br><b>Modo:</b> ${modo} · <b>Pos:</b> ${pos.x.toFixed(0)},${pos.z.toFixed(0)}<br><b>Motor:</b> Babylon ${BABYLON.Engine.Version}${IS_MOBILE ? ' 📱' : ''} (Fase 2)`;
     frames = 0; lastT = now;
   }
 });
@@ -303,7 +323,7 @@ scene.executeWhenReady(() => {
   const l = document.getElementById('loading');
   l.style.opacity = 0;
   setTimeout(() => l.remove(), 900);
-  toast(IS_MOBILE ? 'Móvil detectado — joystick izq para mover' : 'Fase 1 completa — clic para capturar ratón, H para ayuda');
+  toast(IS_MOBILE ? 'Móvil — joystick izq mover · Crouch para agacharte' : 'Fase 2 — clic para capturar ratón, C agacharte, H ayuda');
 });
 engine.runRenderLoop(() => {
   updatePlayer(Math.min(engine.getDeltaTime() / 1000, 0.05));
@@ -312,4 +332,4 @@ engine.runRenderLoop(() => {
 window.addEventListener('resize', () => engine.resize());
 
 // Exposición para pruebas
-window.__pmb = { engine, scene, camera, orbitCam, get pos() { return pos; }, get volando() { return volando; }, setNight, get isMobile() { return IS_MOBILE; } };
+window.__pmb = { engine, scene, camera, orbitCam, get pos() { return pos; }, get volando() { return volando; }, get agachado() { return agachado; }, setNight, get isMobile() { return IS_MOBILE; } };

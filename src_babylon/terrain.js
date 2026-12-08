@@ -2,7 +2,7 @@
 // terrain.js (Babylon) — terreno procedural con textura, río,
 // agua simple y caminos. Fase 2.
 // ============================================================
-import { CONFIG, TEX, heightAt, groundAt } from './config.js';
+import { CONFIG, heightAt, groundAt } from './config.js';
 
 export function buildTerrain(scene, isMobile) {
   const seg = isMobile ? 100 : CONFIG.mundo.segmentos;
