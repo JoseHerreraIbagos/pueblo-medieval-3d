@@ -2,7 +2,8 @@
 // config.js (Babylon) — números del mundo, idénticos al original
 // ============================================================
 export const CONFIG = {
-  mundo: { tam: 340, segmentos: 150, radioAldea: 95, nivelAgua: -0.95 },
+  // Mundo más grande: la ruta principal atraviesa TODO ( granja al este )
+  mundo: { tam: 460, segmentos: 170, radioAldea: 95, nivelAgua: -0.95 },
   jugador: { alturaOjos: 1.7, velocidad: 6.5, velocidadCorrer: 12, salto: 8.5, gravedad: -22 },
   TELES: [
     ['Plaza central', 6, 14],
@@ -62,6 +63,12 @@ export function heightAt(x, z) {
   if (d > 118) h += Math.pow((d - 118) / 55, 2) * 16;
   const flat = smoothstep(CONFIG.mundo.radioAldea + 28, CONFIG.mundo.radioAldea - 18, d);
   h = lerp(h, 0.9, flat * 0.92);
+  // Granja al este (x 175..225, z -35..35): terreno llano para sembrados
+  const dg = Math.hypot((x - 200) / 1.4, z);
+  if (dg < 60) {
+    const fg = smoothstep(60, 34, dg);
+    h = lerp(h, 0.7, fg);
+  }
   const dr = Math.abs(x - RIVER.x(z));
   const chan = smoothstep(RIVER.mitadAncho, 7, dr);
   h = lerp(h, RIVER.fondo, chan);

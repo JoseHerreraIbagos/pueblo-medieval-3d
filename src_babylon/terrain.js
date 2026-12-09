@@ -81,15 +81,34 @@ function buildRiverWater(scene) {
   const water = new BABYLON.Mesh('riverWater', scene);
   vd.applyToMesh(water);
 
+  // Agua animada: ondulación vertical sutil con una animación de vértices
+  // es cara; en su lugar usamos un material con textura de agua procedural
+  // (noise) scrollando las UVs → parece corriente.
   const wmat = new BABYLON.StandardMaterial('waterMat', scene);
-  wmat.diffuseColor = new BABYLON.Color3(0.13, 0.35, 0.48);
-  wmat.specularColor = new BABYLON.Color3(0.5, 0.55, 0.6);
-  wmat.specularPower = 64;
-  wmat.alpha = 0.8;
+  wmat.diffuseColor = new BABYLON.Color3(0.16, 0.4, 0.52);
+  wmat.specularColor = new BABYLON.Color3(0.6, 0.65, 0.7);
+  wmat.specularPower = 128;
+  wmat.alpha = 0.82;
+  // Textura de agua (si existe) con scroll animado por material
+  try {
+    const wt = new BABYLON.Texture(TEX + 'water_diff.jpg', scene);
+    wt.uScale = 3; wt.vScale = 24;
+    wmat.diffuseTexture = wt;
+    scene.onBeforeRenderObservable.add(() => {
+      wt.vOffset += engineDelta() * 0.06; // corriente hacia el sur
+    });
+  } catch (e) { /* sin textura: color liso */ }
   water.material = wmat;
   water.isPickable = false;
-  water.freezeWorldMatrix();
   return water;
+}
+
+let _lastT = performance.now();
+function engineDelta() {
+  const now = performance.now();
+  const dt = Math.min((now - _lastT) / 1000, 0.1);
+  _lastT = now;
+  return dt;
 }
 
 // ---------- Puente: tablero curvo + laterales + pilares ----------
@@ -178,8 +197,11 @@ function buildBridge(scene) {
 
 // ---------- Caminos ----------
 const ROAD_DEFS = [
-  // Ruta PRINCIPAL: atraviesa el pueblo de oeste a este y cruza el río por el puente
-  [[-95, 4], [-70, 6], [-45, 6], [-20, 7], [0, 8], [24, 5], [48, 0], [70, -2], [95, 0], [103, 0], [130, 0], [157, 0], [175, 2]],
+  // Ruta PRINCIPAL: atraviesa TODO el mapa — del oeste (bosque) al pueblo,
+  // cruza el río por el puente y termina en la GRANJA con sembrados (este).
+  [[-215, 6], [-180, 4], [-140, 6], [-100, 5], [-70, 6], [-45, 6], [-20, 7], [0, 8],
+   [24, 5], [48, 0], [70, -2], [95, 0], [103, 0], [130, 0], [157, 0], [175, 2],
+   [195, 4], [215, 6], [230, 8]],
   // Plaza -> castillo (une con la ruta principal en x≈48)
   [[48, 0], [52, -12], [56, -24], [60, -34], [64, -40]],
   // Plaza -> iglesia
@@ -192,6 +214,10 @@ const ROAD_DEFS = [
   [[108, -30], [112, 0], [112, 30], [118, 60]],
   // Rodeo del castillo por el sur
   [[30, 4], [49, -4], [64, -14], [72, -28], [62, -40], [52, -44], [48, -42]],
+  // Camino de la granja: desde el puente hasta el corral y los sembrados
+  [[157, 0], [170, -8], [185, -14], [200, -12], [212, -4], [215, 8], [205, 18], [190, 20], [178, 12]],
+  // Camino oeste hacia el molino por el norte
+  [[-140, 6], [-120, 30], [-90, 55], [-40, 70], [0, 78], [18, 78]],
 ];
 
 function catmull(pts, N) {
@@ -213,7 +239,7 @@ function catmull(pts, N) {
 }
 
 function buildRoads(scene) {
-  const W = 4.6, N = 90;
+  const W = 4.6, N = 120;
   const positions = [], indices = [], uvs = [];
   let vo = 0;
   for (const def of ROAD_DEFS) {

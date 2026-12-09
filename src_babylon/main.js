@@ -1,13 +1,13 @@
-// main.js — Fase 2 migración Babylon.js (mobile-ready):
+// main.js — Fase 2.2 migración Babylon.js (mobile-ready):
 // PC:  WASD, ratón (pointer lock), Shift correr, Espacio saltar, C agacharse,
-//      F volar, N día/noche, O órbita, 1-5 teleporte, H ayuda.
+//      E puertas, F volar, N día/noche, O órbita, 1-6 teleporte, H ayuda.
 // Móvil: joystick izq, arrastrar der, botones SALTAR/AGACHAR/VUELO/🌙/🎥.
 // Fase 2: terreno con texturas, casas, castillo, iglesia, molino, potreros
 // con accesos bajos (dinámica de agacharse), árboles/rocas con thin instances.
 
 import { groundAt } from './config.js?v=f731154229f2';
 import { buildTerrain } from './terrain.js?v=f731154229f2';
-import { buildBuildings } from './buildings.js?v=f731154229f2';
+import { buildBuildings, toggleDoor } from './buildings.js?v=f731154229f2';
 import { buildNature } from './nature.js?v=f731154229f2';
 
 const IS_MOBILE = !!window.__IS_MOBILE;
@@ -20,7 +20,8 @@ const CFG = {
     ['Castillo', 48, -38],
     ['Iglesia', -62, -6],
     ['Molino', 18, 78],
-    ['Mirador río', 128, 8],
+    ['Puente río', 112, 4],
+    ['Granja', 195, 6],
   ],
 };
 
@@ -159,6 +160,7 @@ if (IS_MOBILE) {
   bind('btnOrbit', toggleOrbit);
   const crouchBtn = document.getElementById('btnCrouch');
   bind('btnCrouch', () => { agachado = !agachado; crouchBtn.classList.toggle('on', agachado); });
+  bind('btnDoor', tryUseDoor);
 }
 
 // ---------- Luces ----------
@@ -230,8 +232,9 @@ function onKey(e) {
   if (k === 'c') { agachado = !agachado; toast(agachado ? '🫡 Agachado (C para levantar)' : '🫡 De pie'); }
   if (k === 'f') { volando = !volando; vy = 0; toast(volando ? '✈ Vuelo ON' : '✈ Vuelo OFF'); }
   if (k === 'n') { setNight(!isNight); toast(isNight ? '🌙 Noche' : '☀ Día'); }
+  if (k === 'e') tryUseDoor();
   if (k === 'o') toggleOrbit();
-  if (k >= '1' && k <= '5') {
+  if (k >= '1' && k <= '6') {
     const t = CFG.TELES[parseInt(k) - 1];
     pos.set(t[1], CFG.alturaOjos, t[2]); vy = 0;
     if (!orbitando) camera.position.copyFrom(pos);
@@ -239,8 +242,27 @@ function onKey(e) {
   }
   if (k === 'j') toggleDiag();
   if (k === 'h') toast(IS_MOBILE
-    ? 'Joystick izq: mover · arrastra der: mirar · AGACHAR para entrar en potreros'
-    : 'WASD mover · Shift correr · Espacio saltar · C agacharte · F volar · N noche · O órbita · 1-5 teleporte');
+    ? 'Joystick izq: mover · arrastra der: mirar · 🚪 puertas · AGACHAR potreros'
+    : 'WASD mover · Shift correr · Espacio saltar · C agacharte · E puertas · F volar · N noche · O órbita · 1-6 teleporte');
+}
+
+// ---------- Uso de puertas (tecla E / botón táctil) ----------
+// Busca la puerta más cercana (≤3.2 m) y la abre/cierra. Los NPCs del
+// futuro llamarán a la misma función toggleDoor(d).
+function tryUseDoor() {
+  const list = window.__doors || [];
+  let best = null, bestD = 9;
+  for (const d of list) {
+    const dx = d.opts.x - pos.x, dz = d.opts.z - pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < bestD) { bestD = dist; best = d; }
+  }
+  if (best && bestD <= 3.2) {
+    const abierta = toggleDoor(best);
+    toast(abierta ? '🚪 Puerta abierta (E para cerrar)' : '🚪 Puerta cerrada');
+  } else {
+    toast('No hay ninguna puerta cerca');
+  }
 }
 
 // ---------- Colisiones (cajas y círculos registrados por los módulos) ----------
@@ -251,10 +273,7 @@ function collide(px, pz) {
   const list = window.__obst || [];
   for (let i = 0; i < list.length; i++) {
     const o = list[i];
-    // Obstáculos bajos (h < 2.6 m): si saltamos por encima (>2.2 m de
-    // altura sobre el suelo) se pueden salvar. El potro NO se salta
-    // (sus muros son de 2.2 m pero la dinámica es agacharse: se gestiona
-    // aparte con la tecla C y los huecos de 1 m).
+    if (o.disabled) continue; // puertas abiertas no bloquean
     if (o.r !== undefined) {
       // Círculo
       const dx = px - o.x, dz = pz - o.z;

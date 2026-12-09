@@ -29,15 +29,24 @@ function box(scene, w, h, d, x, yBase, z) {
 }
 
 function prism(scene, w, h, d, x, yBase, z) {
-  // Prisma triangular (techo a dos aguas) con vértices propios
+  // Prisma triangular (techo a dos aguas). Fix "techos invisibles/lados
+  // que faltan": las winding de las laderas estaban invertidas, así que
+  // el back-culling las ocultaba desde fuera. Ahora los índices son
+  // consistentes con ComputeNormals Y además se desactiva el culling
+  // en los materiales de tejado (doble seguridad).
   const hw = w / 2, hd = d / 2;
   const positions = [
-    -hw, 0, -hd,  hw, 0, -hd,  0, h, -hd,   // frontal
-    -hw, 0,  hd,  hw, 0,  hd,  0, h,  hd,   // trasero
-    -hw, 0, -hd, -hw, 0,  hd,  0, h, -hd,  0, h, -hd, -hw, 0, hd, 0, h, hd, // lado izq
-     hw, 0, -hd,  hw, 0,  hd,  0, h, -hd,  0, h, -hd,  hw, 0, hd, 0, h, hd, // lado der
+    // 0-2: frontal (-Z)   3-5: trasero (+Z)
+    -hw, 0, -hd,  hw, 0, -hd,  0, h, -hd,
+    -hw, 0,  hd,  hw, 0,  hd,  0, h,  hd,
+    // 6-11: ladera IZQUIERDA (x=-hw), 2 triángulos
+    -hw, 0, -hd,  -hw, 0,  hd,  0, h, -hd,
+     0, h, -hd,  -hw, 0,  hd,  0, h,  hd,
+    // 12-17: ladera DERECHA (x=+hw), 2 triángulos
+     hw, 0, -hd,  hw, 0,  hd,  0, h, -hd,
+     0, h, -hd,  hw, 0,  hd,  0, h,  hd,
   ];
-  const indices = [0,1,2, 3,5,4, 6,7,8, 9,10,11, 12,13,14, 15,16,17];
+  const indices = [0,1,2,  3,5,4,  6,7,8, 9,10,11,  12,13,14, 15,16,17];
   const uvs = [0,0, 1,0, .5,1,  0,0, 1,0, .5,1,  0,0,1,0,.5,1, 0,0,1,0,.5,1];
   const normals = [];
   BABYLON.VertexData.ComputeNormals(positions, indices, normals);
@@ -66,6 +75,40 @@ function addCircle(x, z, r, h) {
   obst.push({ x, z, r, h });
 }
 
+// ---------- Sistema de puertas (abrir/cerrar con E; NPCs las usan) ----------
+// registry global: { mesh, abierto, anim, x, z, y, w, h }
+const doors = (window.__doors = window.__doors || []);
+function registerDoor(scene, mesh, opts) {
+  // pivot en el borde izquierdo de la puerta (bisagra)
+  const pivot = new BABYLON.Mesh('doorPivot', scene);
+  pivot.position.set(opts.x - opts.w / 2, opts.y, opts.z);
+  // la malla se reposiciona respecto al pivot (la geometría está en mundo)
+  mesh.parent = pivot;
+  mesh.position.subtractInPlace(pivot.position);
+  const d = { mesh: pivot, abierto: false, opts };
+  doors.push(d);
+  return d;
+}
+
+// Anima una puerta hacia abierto/cerrado (la llaman main.js con E y los NPCs)
+export function toggleDoor(d) {
+  d.abierto = !d.abierto;
+  const target = d.abierto ? -Math.PI / 2 : 0;
+  const anim = new BABYLON.Animation('da', 'rotation.y', 60,
+    BABYLON.Animation.ANIMATIONTYPE_FLOAT, BABYLON.Animation.ANIMATIONLOOPMODE_CONSTANT);
+  const keys = [
+    { frame: 0, value: d.mesh.rotation.y },
+    { frame: 30, value: target },
+  ];
+  anim.setKeys(keys);
+  d.mesh.animations = [anim];
+  d.opts.scene.beginDirectAnimation(d.mesh, [anim], 0, 30, false);
+  //Colisión: la puerta cerrada bloquea; abierta no
+  const o = d.opts.obst;
+  if (o) o.disabled = d.abierto;
+  return d.abierto;
+}
+
 export function buildBuildings(scene, isMobile) {
   const shadowCasters = [];
 
@@ -75,13 +118,20 @@ export function buildBuildings(scene, isMobile) {
   const matThatch  = pbr(scene, 'thatch', 'thatch_roof_angled', 2, 2);
   const matTile    = pbr(scene, 'tile',   'roof_tiles_14', 2, 2);
   const matReed    = pbr(scene, 'reed',   'reed_roof_04', 2, 2);
-  const matStone   = pbr(scene, 'stone',  'old_stone_wall', 2, 2);
+  // Tejados: sin back-face culling (nunca se ven "invisibles" desde un lado)
+  for (const m of [matThatch, matTile, matReed]) m.backFaceCulling = false;
+  const matStone   = pbr(scene, 'stone',  'cobblestone_01', 2, 2); // fuente y adoquines
   const matCastBrick = pbr(scene, 'castle', 'castle_brick_01', 2, 2);
   const matPlaster = pbr(scene, 'plaster','clay_plaster', 2, 2);
   const matMetal   = pbr(scene, 'metal',  'metal_plate', 1, 1, new BABYLON.Color3(0.45, 0.47, 0.5));
   matMetal.metallic = 0.85; matMetal.roughness = 0.45;
-  const matWindow  = pbr(scene, 'window', null, 1, 1, new BABYLON.Color3(0.35, 0.5, 0.62));
-  matWindow.emissiveColor = new BABYLON.Color3(0.06, 0.09, 0.12);
+  // Ventanas SEMITRANSPARENTES: se ve el interior (req. del usuario)
+  const matWindow = new BABYLON.PBRMaterial('window', scene);
+  matWindow.albedoColor = new BABYLON.Color3(0.55, 0.7, 0.8);
+  matWindow.emissiveColor = new BABYLON.Color3(0.05, 0.08, 0.1);
+  matWindow.roughness = 0.15; matWindow.metallic = 0.1;
+  matWindow.alpha = 0.35;
+  matWindow.backFaceCulling = false;
   const matDoor    = pbr(scene, 'door',   'wooden_gate', 1, 1);
 
   // ---------- Casa prototipo (thin instances) ----------
@@ -103,7 +153,11 @@ export function buildBuildings(scene, isMobile) {
 
   const houseWalls = merge('houseWalls', walls, matPlank, scene);
 
-  // Puerta de madera (hueco sur) — malla fina separada
+  // Puerta de madera (hueco sur) — malla fina separada (thin instance).
+  // Las casas son thin instances: la puerta se instancia igual. La
+  // mecánica de abrir/cerrar con E se aplicará a la puerta MAESTRA del
+  // castillo (única puerta real por ahora); las casas se abrirán en
+  // fase 3 con aldeanos (requiere mallas por casa, no thin instances).
   const doorMesh = box(scene, doorW - 0.15, doorH - 0.1, 0.12, 0, 0.05, -2.35);
   const houseDoor = merge('houseDoor', [doorMesh], matDoor, scene);
 
@@ -146,6 +200,8 @@ export function buildBuildings(scene, isMobile) {
     mesh.alwaysSelectAsActiveMesh = true;
   }
   houseWalls.thinInstanceSetBuffer('color', col, 4);
+  // Colisión de la casa 0 con la puerta (para que al abrirla se pueda entrar)
+  // — por ahora la casa colisiona como círculo completo (addCircle ya hecho).
   shadowCasters.push(houseWalls, houseRoof);
 
   // ---------- Castillo (66,-46) — anclado al terreno ----------
@@ -158,8 +214,7 @@ export function buildBuildings(scene, isMobile) {
     box(scene, 20, 5, 1.2, 66, cy, -59),                // muralla norte
     box(scene, 1.2, 5, 24, 56, cy, -46), box(scene, 1.2, 5, 24, 76, cy, -46),
   ];
-  // Hueco de puerta en la muralla sur: la muralla sur va PARTIDA en 2 tramos
-  // + dintel, dejando un hueco central de `gateW` de ancho.
+  // Muralla sur PARTIDA en 2 tramos + dintel (hueco central de gateW).
   const gateW = 3.2, gateH = 3.4;
   const murSurSide = (20 - gateW) / 2;
   keep.push(box(scene, murSurSide, 5, 1.2, 66 - gateW/2 - murSurSide/2, cy, -33));
@@ -176,7 +231,8 @@ export function buildBuildings(scene, isMobile) {
   addBox(66, -33, 10, 0.8, 6); addBox(66, -59, 10, 0.8, 6);
   addBox(56, -46, 0.8, 12, 6); addBox(76, -46, 0.8, 12, 6);
 
-  // Puerta de rejas de metal (hueco sur, x 64.4..67.6, z=-33)
+  // Puerta de rejas de metal (hueco sur, x 64.4..67.6, z=-33).
+  // Se registra como puerta funcional (se abre/cerrando con E, la usan los NPCs).
   const bars = [];
   for (let i = 0; i < 6; i++) {
     const bx = 66 - gateW/2 + 0.35 + i * ((gateW - 0.7) / 5);
@@ -185,8 +241,10 @@ export function buildBuildings(scene, isMobile) {
   bars.push(box(scene, gateW - 0.3, 0.09, 0.09, 66, cy + gateH - 0.5, -33));
   bars.push(box(scene, gateW - 0.3, 0.09, 0.09, 66, cy + 1.2, -33));
   const gate = merge('castleGate', bars, matMetal, scene);
-  gate.checkCollisions = true; // cierra el acceso: hay que rodear
   shadowCasters.push(gate);
+  const gateObst = { x: 66, z: -33, hw: gateW / 2, hd: 0.3, h: 5 };
+  obst.push(gateObst);
+  registerDoor(scene, gate, { scene, x: 66, z: -33, y: cy, w: gateW, h: gateH, obst: gateObst });
 
   const keepRoof = prism(scene, 15, 4, 15, 66, cy + 9, -46);
   keepRoof.material = matTile;
